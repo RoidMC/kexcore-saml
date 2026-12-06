@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    tags-ignore:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.27.4']
+    name: Go ${{ matrix.go }} test
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup go
+        uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+      - name: Test
+        run: go test ./...
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [test]
+    if: ${{ contains(github.event.head_commit.message, '[ci:release]') && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+    steps:
+      # persist-credentials: false 是刻意的：checkout 默认会把内置 GITHUB_TOKEN
+      # 写进 http.https://github.com/.extraheader，它会盖掉 semantic-release 拼在
+      # remote URL 里的凭据，导致 tag / git notes 的推送实际用的是另一个 token。
+      - name: Source checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Semantic Release
+        uses: cycjimmy/semantic-release-action@v6
+        with:
+          dry_run: false
+          semantic_version: 25.0.9
+          extra_plugins: |
+            conventional-changelog-conventionalcommits@8.0.0
+        env:
+          # 配了专用的 KEX_SAML_TOKEN 就用它；没有则回退到内置 token（配合上面的
+          # permissions: contents: write）。这样 tag / git notes 推送用的是同一套显式凭据。
+          GITHUB_TOKEN: ${{ secrets.KEX_SAML_TOKEN || github.token }}
